@@ -370,7 +370,8 @@ void evaluarLogicaControl() {
   }
 
   if (modoOperacion == "AUTO") {
-    int nuevoAngulo = (ocupado && plazasLibres > 0) ? 90 : 0;
+    // Al acercar un objeto (ocupado), baja a 0°; cuando está libre, sube a 90°
+    int nuevoAngulo = ocupado ? 0 : 90;
     if (nuevoAngulo != anguloBarrera) {
       anguloBarrera = nuevoAngulo;
       barreraServo.write(anguloBarrera);
