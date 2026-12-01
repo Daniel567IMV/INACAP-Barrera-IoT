@@ -18,10 +18,11 @@
 #define BT_DEVICE_NAME  "ESP32_Barrera_INACAP"
 #define BT_PIN_CODE     "4829"
 
-// Transporte Wi-Fi TCP local opcional: 0 = solo Bluetooth SPP, 1 = Bluetooth + Wi-Fi TCP
-#define ENABLE_WIFI_TCP 0
-#define WIFI_SSID       "MI_RED_WIFI_EJEMPLO"
-#define WIFI_PASS       "CAMBIAR_CLAVE_WIFI_1234"
-#define TCP_SERVER_PORT 8888
+// Transporte activo: 1 = Wi-Fi TCP (recomendado, 0 = desactivado), Bluetooth opcional
+#define ENABLE_WIFI_TCP  1
+#define ENABLE_BLUETOOTH 0
+#define WIFI_SSID        "MI_RED_WIFI_EJEMPLO"
+#define WIFI_PASS        "CAMBIAR_CLAVE_WIFI_1234"
+#define TCP_SERVER_PORT  8888
 
 #endif // SECRETS_H

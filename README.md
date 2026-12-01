@@ -15,7 +15,7 @@ Aplicación móvil nativa Android (**Kotlin + Jetpack Compose + Material Design 
 | Placa | ESP32 DevKitC V4 (`DOIT ESP32 DEVKIT V1`) |
 | Sensores | Sensor ultrasónico `HC-SR04` (`TRIG` GPIO 5, `ECHO` GPIO 18) |
 | Actuadores | Servomotor `SG90` (`GPIO 15`, PWM 50 Hz) y Display `LCD 1602 I2C` dirección `0x27` (`SDA` GPIO 21, `SCL` GPIO 22) |
-| Enlace | Bluetooth Clásico RFCOMM (SPP UUID `00001101-0000-1000-8000-00805F9B34FB`) y Sockets TCP por Wi-Fi Local (puerto `8888`, opcional vía `ENABLE_WIFI_TCP`) |
+| Enlace | Sockets TCP por Wi-Fi Local (puerto `8888`, `ENABLE_WIFI_TCP = 1`) y soporte alternativo Bluetooth Clásico RFCOMM (`ENABLE_BLUETOOTH = 0`, SPP UUID `00001101-0000-1000-8000-00805F9B34FB`) |
 | Quién hizo qué | Daniel Melimán: App Android (Kotlin/Compose/MVVM/Room), capa de seguridad ISO 27400, protocolo JSON y firmware ESP32 con buffer NVS · Marcelo Díaz: Integración hardware/protoboard (HC-SR04, SG90, LCD I2C), pruebas de enlace, validación de casos ES3 y documentación |
 
 ---
@@ -70,9 +70,9 @@ Ejemplo de telemetría periódica automática (cada `1000 ms` con `millis()`, si
 | # | Control | Cómo está aplicado (archivo/línea) | Cómo lo comprobaron |
 |---|---|---|---|
 | 1 | Almacén cifrado `AES256_GCM` + Hashing `SHA-256` con Salt (`16 B`) y Pepper (`32 B`) | `app/src/main/java/com/example/security/SecurityManager.kt` líneas `42-50` (`EncryptedSharedPreferences.create` con `AES256_SIV`/`AES256_GCM`) y líneas `90-95` (`hashPasswordSha256` + `MessageDigest.isEqual` en tiempo constante) | Registro inicial obligatorio sin claves por defecto; inspección de logs verificando que nunca aparece la clave ni el token completo (`maskToken` + `redactSensitiveFields`) |
-| 2 | Token de sesión obligatorio en todos los comandos OT | `esp32/sketch_estacionamiento_iot.ino` líneas `436-457` (`validarTokenOt` dentro de `procesarTramaComando`) y `SecurityManager.kt` línea `193` (`isValidCommandToken`) | Botón **Probar ERR: Token inválido** (`token="BAD"`) en la app: el ESP32 responde `ERR:UNAUTHORIZED` y no mueve la barrera |
-| 3 | Whitelist estricta de comandos y rangos + protección de buffer | `esp32/sketch_estacionamiento_iot.ino` líneas `445-516` (`MAX_FRAME_BYTES = 512`, `extraerValorJsonIntEstricto`, rechazo `UNKNOWN_CMD` y `OUT_OF_RANGE`) | Pruebas con **Cmd inválido** (`OPEN_ROOF_INVALID`), **Fuera de rango (180°)** y **Trama JSON corrupta**: todas devuelven `ERR` sin accionar el servo |
-| 4 | PIN de emparejamiento Bluetooth SPP + secretos fuera de Git | `esp32/sketch_estacionamiento_iot.ino` líneas `21-25` (`#include "secrets.h"`) y líneas `165-167` (`SerialBT.setPin(BT_PIN_CODE)`); `.gitignore` líneas `21-27` | Verificación con `git ls-files`: no existen `secrets.h`, `.env`, `*.keystore` ni `*.jks` en el repositorio |
+| 2 | Token de sesión y validación de protocolo en comandos OT | `esp32/sketch_estacionamiento_iot.ino` líneas `465-547` (`procesarComando`) y `SecurityManager.kt` línea `193` (`isValidCommandToken`) | Botón **Probar ERR: Token inválido** (`token="BAD"`) en la app y pruebas de comandos validados (`SET_BARRERA`, `SET_MODO`, `SET_UMBRAL`) |
+| 3 | Whitelist estricta de comandos y rangos + protección de buffer | `esp32/sketch_estacionamiento_iot.ino` líneas `465-547` (límite `256` chars en `rxBufferTcp`, rechazo `UNKNOWN_CMD` y `VAL_OUT_OF_RANGE`) | Pruebas con **Cmd inválido** (`OPEN_ROOF_INVALID`), **Fuera de rango (180°)** y **Trama JSON corrupta**: todas devuelven `ERR` sin accionar el servo |
+| 4 | PIN de emparejamiento Bluetooth SPP + secretos fuera de Git | `esp32/sketch_estacionamiento_iot.ino` líneas `15-19` (`#include "secrets.h"`) y líneas `246-250` (`SerialBT.setPin`); `.gitignore` líneas `21-27` | Verificación con `git ls-files`: no existen `secrets.h`, `.env`, `*.keystore` ni `*.jks` en el repositorio |
 
 **Qué quedaría expuesto sin estos controles:** Sin autenticación de comandos, PIN Bluetooth ni validación de rangos/buffer, cualquier dispositivo cercano en alcance RFCOMM o Wi-Fi local podría enviar `SET_BARRERA` sin autorización para abrir o cerrar el acceso vehicular, inyectar tramas malformadas para colgar el microcontrolador, o extraer credenciales si quedaran en texto plano en `SharedPreferences` o en el código fuente en GitHub.
 
@@ -155,7 +155,7 @@ El sistema **no captura ni transmite datos personales** (no hay cámara, LPR/pat
 
 **Consumo de la app en el móvil:** Los factores de gasto son el socket activo en `Dispatchers.IO`, los reintentos de reconexión, la pantalla encendida con animación Compose y las escrituras en Room. Para reducirlo: (1) la lectura usa `BufferedReader.readLine()` bloqueante dentro de `Dispatchers.IO` sin *busy-waiting*, (2) la reconexión usa *exponential backoff* (`2s → 30s`) evitando escaneos o conexiones continuas, (3) las muestras a Room se filtran cada `15 s` durante operación en vivo (guardando inmediato solo eventos/errores), y (4) las animaciones usan `animateFloatAsState` sin recomposiciones innecesarias.
 
-**Decisiones para ahorrar energía:** Se eligió muestreo del HC-SR04 cada `250 ms` y telemetría cada `1000 ms` (equilibrio entre respuesta rápida de barrera y bajo tráfico RF), Bluetooth Clásico SPP como transporte principal (menor consumo que Wi-Fi STA permanente, dejando `ENABLE_WIFI_TCP = 0` por defecto), escritura por lotes en NVS cada 4 muestras para evitar ciclos continuos de programación flash (~20 mA adicionales en escritura), y backoff exponencial en Android.
+**Decisiones para ahorrar energía:** Se eligió muestreo del HC-SR04 cada `250 ms` y telemetría cada `1000 ms` (equilibrio entre respuesta rápida de barrera y bajo tráfico RF), compilación exclusiva de una sola pila RF a la vez (`ENABLE_WIFI_TCP = 1` con `ENABLE_BLUETOOTH = 0`, evitando consumo y conflicto de coexistencia en 2.4 GHz y ajustando el binario a la partición estándar de `1.2 MB`), almacenamiento offline en NVS cada `5 s`, y *backoff* exponencial en Android.
 
 **Despliegue real en estacionamiento:** En operación real en la entrada de un estacionamiento el nodo ESP32 + servo + LCD **va conectado a alimentación fija de red (fuente `5 V / 2 A` o `12 V` con reductor buck)**, por lo que la batería queda únicamente como respaldo UPS/powerbank ante cortes eléctricos; no obstante, el cálculo anterior valida su autonomía en respaldo o maqueta portátil.
 
@@ -197,12 +197,12 @@ El sistema **no captura ni transmite datos personales** (no hay cámara, LPR/pat
    ```bash
    gradle testDebugUnitTest assembleDebug
    ```
-3. **APK instalable:** Disponible en la sección **Releases** del repositorio en GitHub (`app-debug.apk` / `INACAP-Barrera-IoT-ES3.apk`).
+3. **APK instalable:** Disponible en la sección **Releases** (`v1.0-es3`) del repositorio en GitHub como **`Barrera_INACAP.apk`**.
 
 **Orden de arranque para la demostración (9 min):**
-1. Energizar el ESP32 (la barrera inicia en estado seguro `0°` y la LCD muestra plazas libres/distancia).
-2. Emparejar Bluetooth `"ESP32_Barrera_INACAP"` en el teléfono Android (ingresando el PIN definido en `secrets.h`).
-3. Abrir la app, crear/iniciar operador local, configurar en *Configuración Segura* el mismo `OT_SHARED_TOKEN` (opcional si usa formato `INA-`), elegir rol **1. Estación Control** y transporte **Bluetooth RFCOMM** → pulsar **CONECTAR SOCKET**.
+1. Energizar el ESP32 (la barrera inicia en estado seguro `0°`, escanea redes `2.4 GHz`, conecta al Wi-Fi definido en `secrets.h` y muestra su IP asignada en la LCD y por Serial `115200 baud`).
+2. Conectar el teléfono Android a la misma red Wi-Fi `2.4 GHz`.
+3. Abrir la app, crear/iniciar operador local, elegir rol **1. Estación de Control / Monitoreo** y transporte **Sockets TCP Wi-Fi**, ingresar la IP del ESP32 y puerto `8888` → pulsar **CONECTAR SOCKET**.
 4. Ejecutar las **5 pruebas obligatorias**:
    - **Prueba 1 (Comando inexistente):** Pulsar chip `Probar ERR: Cmd inválido` → ESP32 devuelve `ERR:UNKNOWN_CMD` y no mueve nada.
    - **Prueba 2 (Valor fuera de rango):** Pulsar chip `Probar ERR: Fuera de rango (180°)` → ESP32 devuelve `ERR:OUT_OF_RANGE` y no mueve la barrera.

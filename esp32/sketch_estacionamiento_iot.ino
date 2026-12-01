@@ -38,10 +38,10 @@
 #if ENABLE_WIFI_TCP
   #include <WiFi.h>
   #ifndef WIFI_SSID
-    #define WIFI_SSID "Daniel"
+    #define WIFI_SSID "TU_RED_WIFI"
   #endif
   #ifndef WIFI_PASS
-    #define WIFI_PASS "lukas123456"
+    #define WIFI_PASS "TU_CLAVE_WIFI"
   #endif
   #ifndef TCP_SERVER_PORT
     #define TCP_SERVER_PORT 8888
