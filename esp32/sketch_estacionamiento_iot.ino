@@ -83,7 +83,7 @@ uint32_t nextSeqNumber = 1;
 
 // Variables de estado del estacionamiento
 long distanciaCm        = 25;
-int  umbralOcupacionCm  = 10;
+int  umbralOcupacionCm  = 2;
 String estadoParking    = "LIBRE";
 int  anguloBarrera      = 0;        // Estado Seguro: 0° = Cerrada
 String modoOperacion    = "AUTO";   // "AUTO" o "MANUAL"
@@ -360,7 +360,9 @@ long medirDistanciaCm() {
 // Lógica de control de estacionamiento
 void evaluarLogicaControl() {
   bool ocupado = (distanciaCm <= umbralOcupacionCm && distanciaCm > 0);
-  estadoParking = ocupado ? "OCUPADO" : "LIBRE";
+  String nuevoEstado = ocupado ? "OCUPADO" : "LIBRE";
+  bool cambioEstado = (nuevoEstado != estadoParking);
+  estadoParking = nuevoEstado;
 
   if (ocupado && !plazaPreviaOcupada) {
     if (plazasLibres > 0) plazasLibres--;
@@ -369,13 +371,21 @@ void evaluarLogicaControl() {
     plazaPreviaOcupada = false;
   }
 
+  bool cambioBarrera = false;
   if (modoOperacion == "AUTO") {
     // Al acercar un objeto (ocupado), baja a 0°; cuando está libre, sube a 90°
     int nuevoAngulo = ocupado ? 0 : 90;
     if (nuevoAngulo != anguloBarrera) {
       anguloBarrera = nuevoAngulo;
       barreraServo.write(anguloBarrera);
+      cambioBarrera = true;
     }
+  }
+
+  // Si no hay app conectada y cambió ocupación o barrera, guarda el evento al instante en NVS
+  if (!hayClienteActivo() && (cambioEstado || cambioBarrera)) {
+    registrarOffline();
+    ultimoMuestreoNvsMs = millis();
   }
 }
 
@@ -437,6 +447,7 @@ void enviarLinea(const String& linea) {
 }
 
 void enviarTelemetria() {
+  unsigned long uptimeSeg = millis() / 1000UL;
   String t = "{\"type\":\"TELEMETRY\",\"dist\":" + String(distanciaCm) +
              ",\"estado\":\"" + estadoParking + "\"" +
              ",\"barrera\":" + String(anguloBarrera) +
@@ -444,7 +455,9 @@ void enviarTelemetria() {
              ",\"plazasLibres\":" + String(plazasLibres) +
              ",\"capacidadTotal\":" + String(capacidadTotal) +
              ",\"pendingNvs\":" + String(nvsCount) +
-             ",\"umbralCm\":" + String(umbralOcupacionCm) +
+             ",\"umbral\":" + String(umbralOcupacionCm) +
+             ",\"uptime_s\":" + String(uptimeSeg) +
+             ",\"buffered\":false" +
              ",\"crc\":\"OK\"}";
   enviarLinea(t);
 }
@@ -567,8 +580,8 @@ void registrarOffline() {
   r.barreraAngle = (uint8_t)anguloBarrera;
   r.plazasLibres = (uint8_t)plazasLibres;
   r.capacidadTotal = (uint8_t)capacidadTotal;
-  r.flags = (estadoParking == "OCUPADO" ? 1 : 0);
-  r.checksum = (uint16_t)(r.seq ^ r.distCm ^ r.barreraAngle ^ r.plazasLibres);
+  r.flags = (estadoParking == "OCUPADO" ? 1 : 0) | (modoOperacion == "MANUAL" ? 2 : 0);
+  r.checksum = (uint16_t)(r.seq ^ r.distCm ^ r.barreraAngle ^ r.plazasLibres ^ r.flags);
 
   char key[16];
   snprintf(key, sizeof(key), "r_%u", nvsHead);
@@ -589,6 +602,7 @@ void flushNvsAlCliente(const String& reqId) {
     return;
   }
 
+  uint32_t ahoraSeg = (uint32_t)(millis() / 1000UL);
   uint16_t startIdx = (nvsHead >= total) ? (nvsHead - total) : (MAX_NVS_RECORDS - (total - nvsHead));
   for (uint16_t i = 0; i < total; i++) {
     uint16_t slot = (startIdx + i) % MAX_NVS_RECORDS;
@@ -596,15 +610,23 @@ void flushNvsAlCliente(const String& reqId) {
     snprintf(key, sizeof(key), "r_%u", slot);
     BufferedReading r;
     if (prefs.getBytes(key, &r, sizeof(BufferedReading)) == sizeof(BufferedReading)) {
-      String json = "{\"type\":\"BUFFER_DUMP\",\"seq\":" + String(r.seq) +
+      uint32_t ageSec = (ahoraSeg >= r.uptimeSec) ? (ahoraSeg - r.uptimeSec) : 1;
+      if (ageSec == 0) ageSec = 1; // Asegura que la App reconstruya timestamp exacto (now - age_s * 1000)
+      String modoStr = (r.flags & 2) ? "MANUAL" : "AUTO";
+      String estadoStr = (r.flags & 1) ? "OCUPADO" : "LIBRE";
+      String json = "{\"type\":\"TELEMETRY\",\"buffered\":true,\"seq\":" + String(r.seq) +
+                    ",\"age_s\":" + String(ageSec) +
+                    ",\"uptime_s\":" + String(r.uptimeSec) +
                     ",\"dist\":" + String(r.distCm) +
                     ",\"barrera\":" + String(r.barreraAngle) +
-                    ",\"estado\":\"" + ((r.flags & 1) ? "OCUPADO" : "LIBRE") + "\"" +
+                    ",\"estado\":\"" + estadoStr + "\"" +
+                    ",\"modo\":\"" + modoStr + "\"" +
                     ",\"plazasLibres\":" + String(r.plazasLibres) +
                     ",\"capacidadTotal\":" + String(r.capacidadTotal) +
-                    ",\"uptime\":" + String(r.uptimeSec) + "}";
+                    ",\"umbral\":" + String(umbralOcupacionCm) +
+                    ",\"crc\":\"OK\"}";
       enviarLinea(json);
-      delay(15);
+      delay(20);
     }
   }
 
