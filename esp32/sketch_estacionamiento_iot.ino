@@ -276,11 +276,23 @@ void loop() {
 
 #if ENABLE_WIFI_TCP
   // Acepta nuevas conexiones de la App Android de forma limpia
+  static unsigned long clienteAceptadoMs = 0;
+  static bool pendienteAutoFlush = false;
   if (tcpServer.hasClient()) {
     if (tcpClient) tcpClient.stop();
     tcpClient = tcpServer.accept();
     tcpClient.setNoDelay(true);
-    Serial.println("[TCP] ¡App Android conectada exitosamente al servidor Wi-Fi!");
+    clienteAceptadoMs = ahora;
+    pendienteAutoFlush = (nvsCount > 0);
+    Serial.printf("[TCP] ¡App Android conectada! Registros NVS pendientes: %u\n", nvsCount);
+  }
+
+  // Respaldo automático: si tras 1.5s la App no pidió FLUSH_BUFFER, el ESP32 envía los registros NVS igual
+  if (pendienteAutoFlush && tcpClient && tcpClient.connected() && (ahora - clienteAceptadoMs >= 1500)) {
+    pendienteAutoFlush = false;
+    if (nvsCount > 0) {
+      flushNvsAlCliente("AUTO_SYNC");
+    }
   }
 
   while (tcpClient && tcpClient.connected() && tcpClient.available()) {
@@ -605,6 +617,9 @@ void registrarOffline() {
   prefs.putUShort("head", nvsHead);
   prefs.putUShort("count", nvsCount);
   prefs.putUInt("seq", nextSeqNumber);
+  Serial.printf("[NVS SAVE] #%lu estado=%s barrera=%u dist=%ucm (pendientes=%u)\n",
+                (unsigned long)r.seq, (r.flags & 1) ? "OCUPADO" : "LIBRE",
+                r.barreraAngle, r.distCm, nvsCount);
 }
 
 void flushNvsAlCliente(const String& reqId) {
@@ -614,9 +629,11 @@ void flushNvsAlCliente(const String& reqId) {
     return;
   }
 
+  Serial.printf("[NVS FLUSH] Enviando %u registros offline a la App...\n", total);
   uint32_t ahoraSeg = (uint32_t)(millis() / 1000UL);
   uint16_t startIdx = (nvsHead >= total) ? (nvsHead - total) : (MAX_NVS_RECORDS - (total - nvsHead));
   for (uint16_t i = 0; i < total; i++) {
+    esp_task_wdt_reset();
     uint16_t slot = (startIdx + i) % MAX_NVS_RECORDS;
     char key[16];
     snprintf(key, sizeof(key), "r_%u", slot);

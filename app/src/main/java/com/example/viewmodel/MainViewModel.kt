@@ -318,6 +318,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 lastTelemetryReceivedEpochMs = System.currentTimeMillis()
                 val (line1, line2) = frame.toLcdLines()
 
+                val prevState = _uiState.value
+                val stateChanged = prevState.parkingStatus != frame.estado ||
+                    prevState.barrierAngle != frame.barrera ||
+                    prevState.operationMode != frame.modo
+
                 _uiState.update { state ->
                     state.copy(
                         distanceCm = frame.dist,
@@ -335,11 +340,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
 
-                appendAuditLog(
-                    category = "TEL",
-                    rawFrame = "dist=${frame.dist}cm plazas=${frame.plazasLibres}/${frame.capacidadTotal} " +
-                        "estado=${frame.estado} barrera=${frame.barrera}° modo=${frame.modo} crc=${frame.crc}"
-                )
+                // Evita saturar la Bitácora en Vivo cada segundo si no hubo cambio de estado/barrera
+                val shouldLogTel = stateChanged || (frame.timestamp - lastSavedTelemetryEpochMs) >= 15_000L
+                if (shouldLogTel) {
+                    appendAuditLog(
+                        category = "TEL",
+                        rawFrame = "dist=${frame.dist}cm plazas=${frame.plazasLibres}/${frame.capacidadTotal} " +
+                            "estado=${frame.estado} barrera=${frame.barrera}° modo=${frame.modo} crc=${frame.crc}"
+                    )
+                }
 
                 // Guardar muestra periódica o cambio de estado en Room con clave única deduplicada
                 val shouldSnapshotToRoom = (frame.timestamp - lastSavedTelemetryEpochMs) >= 15_000L
