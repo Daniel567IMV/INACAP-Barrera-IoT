@@ -80,7 +80,7 @@ fun RoomSyncAndAuditCard(
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
 
-    var roomSectionExpanded by rememberSaveable { mutableStateOf(false) }
+    var roomSectionExpanded by rememberSaveable { mutableStateOf(true) }
     var auditSectionExpanded by rememberSaveable { mutableStateOf(true) }
     var showSecurityConfig by rememberSaveable { mutableStateOf(false) }
     var endpointUrlInput by rememberSaveable(uiState.configuredSyncEndpoint) {
@@ -409,7 +409,7 @@ fun RoomSyncAndAuditCard(
                             color = Color(0xFF9CA3AF)
                         )
                     } else {
-                        uiState.auditLogs.take(30).forEach { log ->
+                        uiState.auditLogs.take(50).forEach { log ->
                             val logColor = when {
                                 log.isError || log.category == "ERR" -> Color(0xFFFCA5A5)
                                 log.isAck || log.category == "ACK" -> Color(0xFF86EFAC)

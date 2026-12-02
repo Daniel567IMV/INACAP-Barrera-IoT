@@ -629,9 +629,10 @@ void flushNvsAlCliente(const String& reqId) {
     return;
   }
 
-  Serial.printf("[NVS FLUSH] Enviando %u registros offline a la App...\n", total);
+  Serial.printf("[NVS FLUSH] Leyendo %u registros offline...\n", total);
   uint32_t ahoraSeg = (uint32_t)(millis() / 1000UL);
   uint16_t startIdx = (nvsHead >= total) ? (nvsHead - total) : (MAX_NVS_RECORDS - (total - nvsHead));
+  uint16_t enviados = 0;
   for (uint16_t i = 0; i < total; i++) {
     esp_task_wdt_reset();
     uint16_t slot = (startIdx + i) % MAX_NVS_RECORDS;
@@ -657,7 +658,10 @@ void flushNvsAlCliente(const String& reqId) {
                     ",\"umbral\":" + String(umbralOcupacionCm) +
                     ",\"crc\":\"OK\"}";
       enviarLinea(json);
-      delay(20);
+      enviados++;
+      delay(25);
+    } else {
+      Serial.printf("[NVS WARN] Slot %u sin lectura válida.\n", slot);
     }
   }
 
@@ -665,7 +669,7 @@ void flushNvsAlCliente(const String& reqId) {
   nvsCount = 0;
   prefs.putUShort("head", 0);
   prefs.putUShort("count", 0);
-  enviarAck("FLUSH_BUFFER", reqId, "Descargados " + String(total) + " registros offline exitosamente");
+  enviarAck("FLUSH_BUFFER", reqId, "Descargados " + String(enviados) + " registros offline exitosamente");
 }
 
 String extraerJsonString(const String& json, const String& clave) {
