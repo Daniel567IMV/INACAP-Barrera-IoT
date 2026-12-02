@@ -298,12 +298,18 @@ void loop() {
     }
   }
 
-  // Reintento limpio cada 15s si se cae la red
-  if (WiFi.status() != WL_CONNECTED && (ahora - ultimoReintentoWifiMs >= INTERVALO_REINTENTO_WIFI_MS)) {
-    ultimoReintentoWifiMs = ahora;
-    Serial.println("[WIFI] Reintentando conexión...");
-    WiFi.disconnect(false);
-    WiFi.begin(WIFI_SSID, WIFI_PASS);
+  // Si se perdió el Wi-Fi, cierra de inmediato cualquier socket colgado para activar el modo offline NVS
+  if (WiFi.status() != WL_CONNECTED) {
+    if (tcpClient) {
+      tcpClient.stop();
+      Serial.println("[TCP] Wi-Fi caído: socket cerrado, iniciando registro offline en NVS.");
+    }
+    if (ahora - ultimoReintentoWifiMs >= INTERVALO_REINTENTO_WIFI_MS) {
+      ultimoReintentoWifiMs = ahora;
+      Serial.println("[WIFI] Reintentando conexión...");
+      WiFi.disconnect(false);
+      WiFi.begin(WIFI_SSID, WIFI_PASS);
+    }
   }
 #endif
 
@@ -428,7 +434,7 @@ void actualizarLcd() {
 
 bool hayClienteActivo() {
 #if ENABLE_WIFI_TCP
-  if (tcpClient && tcpClient.connected()) return true;
+  if (WiFi.status() == WL_CONNECTED && tcpClient && tcpClient.connected()) return true;
 #endif
 #if ENABLE_BLUETOOTH
   if (SerialBT.hasClient()) return true;
@@ -438,7 +444,13 @@ bool hayClienteActivo() {
 
 void enviarLinea(const String& linea) {
 #if ENABLE_WIFI_TCP
-  if (tcpClient && tcpClient.connected()) tcpClient.println(linea);
+  if (WiFi.status() == WL_CONNECTED && tcpClient && tcpClient.connected()) {
+    size_t escritos = tcpClient.println(linea);
+    if (escritos == 0) {
+      tcpClient.stop();
+      Serial.println("[TCP] Cliente desconectado (fallo TX): activando buffer NVS.");
+    }
+  }
 #endif
 #if ENABLE_BLUETOOTH
   if (SerialBT.hasClient()) SerialBT.println(linea);
