@@ -641,13 +641,15 @@ void flushNvsAlCliente(const String& reqId) {
     if (prefs.getBytes(key, &r, sizeof(BufferedReading)) == sizeof(BufferedReading)) {
       uint32_t ageSec = (ahoraSeg >= r.uptimeSec) ? (ahoraSeg - r.uptimeSec) : 1;
       if (ageSec == 0) ageSec = 1; // Asegura que la App reconstruya timestamp exacto (now - age_s * 1000)
+      uint16_t safeDist = (uint16_t)constrain((int)r.distCm, 0, 400);
+      uint8_t safeBarrera = (r.barreraAngle > 90) ? 0 : r.barreraAngle;
       String modoStr = (r.flags & 2) ? "MANUAL" : "AUTO";
       String estadoStr = (r.flags & 1) ? "OCUPADO" : "LIBRE";
       String json = "{\"type\":\"TELEMETRY\",\"buffered\":true,\"seq\":" + String(r.seq) +
                     ",\"age_s\":" + String(ageSec) +
                     ",\"uptime_s\":" + String(r.uptimeSec) +
-                    ",\"dist\":" + String(r.distCm) +
-                    ",\"barrera\":" + String(r.barreraAngle) +
+                    ",\"dist\":" + String(safeDist) +
+                    ",\"barrera\":" + String(safeBarrera) +
                     ",\"estado\":\"" + estadoStr + "\"" +
                     ",\"modo\":\"" + modoStr + "\"" +
                     ",\"plazasLibres\":" + String(r.plazasLibres) +

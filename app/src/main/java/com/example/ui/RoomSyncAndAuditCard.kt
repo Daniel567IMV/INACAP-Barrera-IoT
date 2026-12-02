@@ -81,7 +81,7 @@ fun RoomSyncAndAuditCard(
     val haptic = LocalHapticFeedback.current
 
     var roomSectionExpanded by rememberSaveable { mutableStateOf(false) }
-    var auditSectionExpanded by rememberSaveable { mutableStateOf(false) }
+    var auditSectionExpanded by rememberSaveable { mutableStateOf(true) }
     var showSecurityConfig by rememberSaveable { mutableStateOf(false) }
     var endpointUrlInput by rememberSaveable(uiState.configuredSyncEndpoint) {
         mutableStateOf(uiState.configuredSyncEndpoint)
@@ -178,7 +178,7 @@ fun RoomSyncAndAuditCard(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    uiState.roomRecentRecords.take(6).forEach { rec ->
+                    uiState.roomRecentRecords.take(15).forEach { rec ->
                         val recordBg = if (rec.synced) {
                             if (isDark) IoTFreeGreenDarkBg else IoTFreeGreenBg
                         } else {
@@ -224,8 +224,13 @@ fun RoomSyncAndAuditCard(
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
+                                val summaryText = if (rec.parkingStatus != null && rec.distanceCm != null) {
+                                    "[${rec.formattedCreatedTime()}] ${rec.parkingStatus} • Barrera ${rec.barrierAngle ?: 0}° • Dist ${rec.distanceCm} cm • Plazas ${rec.freeSlots ?: 0}/${rec.totalCapacity ?: 12}"
+                                } else {
+                                    "[${rec.formattedCreatedTime()}] ${rec.payloadJson.take(96)}"
+                                }
                                 Text(
-                                    text = "[${rec.formattedCreatedTime()}] ${rec.payloadJson.take(96)}",
+                                    text = summaryText,
                                     fontFamily = JetBrainsMonoFamily,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -404,7 +409,7 @@ fun RoomSyncAndAuditCard(
                             color = Color(0xFF9CA3AF)
                         )
                     } else {
-                        uiState.auditLogs.take(14).forEach { log ->
+                        uiState.auditLogs.take(30).forEach { log ->
                             val logColor = when {
                                 log.isError || log.category == "ERR" -> Color(0xFFFCA5A5)
                                 log.isAck || log.category == "ACK" -> Color(0xFF86EFAC)
